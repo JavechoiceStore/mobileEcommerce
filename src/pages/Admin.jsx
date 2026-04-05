@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
+import React, { useState, useEffect } from "react";
+import { collection, addDoc, getDocs, serverTimestamp } from "firebase/firestore";
 import { Navigate } from "react-router-dom";
 import { db } from "../firebase";
 import { useAuth } from "../contexts/AuthContext";
@@ -441,8 +441,12 @@ function Admin() {
   const { currentUser, isAdmin } = useAuth();
   const [brand,    setBrand]    = useState("");
   const [model,    setModel]    = useState("");
+  const [category, setCategory] = useState("Android");
+  const [categories, setCategories] = useState(["Android", "iOS"]);
+  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
+  const [newCategory, setNewCategory] = useState("");
   const [price,    setPrice]    = useState("");
-  const [quantity, setQuantity] = useState("");
+  const [stock,    setStock]    = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [loading,  setLoading]  = useState(false);
   const [errors,   setErrors]   = useState({});
@@ -453,41 +457,83 @@ function Admin() {
     setTimeout(() => setToast(null), 3000);
   };
 
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const snapshot = await getDocs(collection(db, "products"));
+        const unique = Array.from(
+          new Set(
+            snapshot.docs
+              .map((doc) => (doc.data().category || "").toString().trim())
+              .filter(Boolean)
+              .map((cat) => cat.toLowerCase())
+          )
+        );
+        const cleaned = unique.map((cat) =>
+          cat === "ios" ? "iOS" :
+          cat === "android" ? "Android" :
+          cat.charAt(0).toUpperCase() + cat.slice(1)
+        );
+        setCategories((prev) => {
+          const merged = [...prev, ...cleaned];
+          const seen = new Set();
+          return merged.filter((cat) => {
+            const lower = cat.toLowerCase();
+            if (seen.has(lower)) return false;
+            seen.add(lower);
+            return true;
+          });
+        });
+      } catch (err) {
+        console.error("Error loading categories:", err);
+      }
+    };
+    fetchCategories();
+  }, []);
+
   const validate = () => {
     const e = {};
     if (!brand.trim()) e.brand = "Brand is required";
     if (!model.trim()) e.model = "Model is required";
+    const categoryValue = isCreatingCategory ? newCategory.trim() : category;
+    if (!categoryValue) e.category = "Category is required";
+    if (isCreatingCategory) {
+      const duplicate = categories.some((cat) => cat.toLowerCase() === categoryValue.toLowerCase());
+      if (duplicate) e.category = "This category already exists";
+    }
     if (!price) e.price = "Price is required";
     else if (isNaN(Number(price)) || Number(price) <= 0) e.price = "Enter a valid price";
-    if (!quantity) e.quantity = "Quantity is required";
-    else if (isNaN(Number(quantity)) || Number(quantity) < 0) e.quantity = "Enter valid quantity";
+    if (!stock) e.stock = "Stock is required";
+    else if (isNaN(Number(stock)) || Number(stock) < 0) e.stock = "Enter valid stock";
     if (!imageUrl.trim()) e.imageUrl = "Image URL is required";
     setErrors(e);
     return Object.keys(e).length === 0;
-  };
-
-  const getCategory = (brand) => {
-    if (!brand) return "android";
-    return brand.toLowerCase() === "apple" ? "ios" : "android";
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
     setLoading(true);
+    const categoryValue = isCreatingCategory ? newCategory.trim() : category;
     try {
       await addDoc(collection(db, "products"), {
         brand,
         model,
         price:     Number(price),
-        quantity:  Number(quantity),
-        inStock:   Number(quantity) > 0,
+        quantity:  Number(stock),
+        inStock:   Number(stock) > 0,
         image:     imageUrl,
-        category:  getCategory(brand),
+        category:  categoryValue,
         createdAt: serverTimestamp(),
       });
+      if (isCreatingCategory) {
+        setCategories((prev) => Array.from(new Set([...prev, categoryValue])));
+      }
       showToast("success", "Product added successfully!");
-      setBrand(""); setModel(""); setPrice(""); setQuantity(""); setImageUrl("");
+      setBrand(""); setModel(""); setPrice(""); setStock(""); setImageUrl("");
+      setCategory(categoryValue || "Android");
+      setNewCategory("");
+      setIsCreatingCategory(false);
       setErrors({});
     } catch (error) {
       console.error("Error adding product:", error);
@@ -499,8 +545,17 @@ function Admin() {
 
   if (!currentUser || !isAdmin) return <Navigate to="/login" />;
 
-  const inStock = Number(quantity) > 0;
-  const cat     = getCategory(brand);
+  const inStock = Number(stock) > 0;
+  const selectedCategoryLabel = isCreatingCategory && newCategory
+    ? newCategory
+    : category;
+  const previewCategoryLabel = selectedCategoryLabel
+    ? selectedCategoryLabel.toLowerCase().includes("ios")
+      ? "🍎 iOS"
+      : selectedCategoryLabel.toLowerCase().includes("android")
+        ? "🤖 Android"
+        : selectedCategoryLabel
+    : "Category";
 
   return (
     <div className="adm-root">
@@ -560,6 +615,33 @@ function Admin() {
 
                 <div className="adm-row">
                   <div className="adm-field">
+                    <label className="adm-label">Category</label>
+                    <select
+                      className={`adm-input ${errors.category ? "err" : ""}`}
+                      value={isCreatingCategory ? "__new" : category}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        if (value === "__new") {
+                          setIsCreatingCategory(true);
+                          setNewCategory("");
+                          setErrors((p) => ({ ...p, category: "" }));
+                        } else {
+                          setIsCreatingCategory(false);
+                          setCategory(value);
+                          setNewCategory("");
+                          setErrors((p) => ({ ...p, category: "" }));
+                        }
+                      }}
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                      <option value="__new">+ Create new category</option>
+                    </select>
+                    {errors.category && <div className="adm-err">{"⚠"} {errors.category}</div>}
+                  </div>
+
+                  <div className="adm-field">
                     <label className="adm-label">Price (USD)</label>
                     <div className="adm-prefix-wrap">
                       <span className="adm-prefix">$</span>
@@ -574,18 +656,35 @@ function Admin() {
                     </div>
                     {errors.price && <div className="adm-err">{"⚠"} {errors.price}</div>}
                   </div>
+                </div>
+                {isCreatingCategory && (
+                  <div className="adm-row">
+                    <div className="adm-field">
+                      <label className="adm-label">New category name</label>
+                      <input
+                        className={`adm-input ${errors.category ? "err" : ""}`}
+                        type="text"
+                        placeholder="e.g. Accessories"
+                        value={newCategory}
+                        onChange={(e) => { setNewCategory(e.target.value); setErrors((p) => ({ ...p, category: "" })); }}
+                      />
+                      {errors.category && <div className="adm-err">{"⚠"} {errors.category}</div>}
+                    </div>
+                  </div>
+                )}
 
+                <div className="adm-row">
                   <div className="adm-field">
-                    <label className="adm-label">Quantity</label>
+                    <label className="adm-label">Stock</label>
                     <input
-                      className={`adm-input ${errors.quantity ? "err" : ""}`}
+                      className={`adm-input ${errors.stock ? "err" : ""}`}
                       type="number"
                       placeholder="0"
-                      value={quantity}
+                      value={stock}
                       min="0"
-                      onChange={(e) => { setQuantity(e.target.value); setErrors((p) => ({ ...p, quantity: "" })); }}
+                      onChange={(e) => { setStock(e.target.value); setErrors((p) => ({ ...p, stock: "" })); }}
                     />
-                    {errors.quantity && <div className="adm-err">{"⚠"} {errors.quantity}</div>}
+                    {errors.stock && <div className="adm-err">{"⚠"} {errors.stock}</div>}
                   </div>
                 </div>
 
@@ -637,7 +736,7 @@ function Admin() {
 
             <div className="adm-preview-body">
               <div className="adm-preview-os">
-                {cat === "ios" ? "🍎 iOS" : "🤖 Android"}
+                {previewCategoryLabel}
               </div>
               <div className="adm-preview-brand">{brand || "Brand"}</div>
               <div className="adm-preview-model">{model || "Model name"}</div>
@@ -646,9 +745,9 @@ function Admin() {
                 <span className={`adm-preview-price ${!price ? "empty" : ""}`}>
                   {price ? `$${Number(price).toLocaleString()}` : "$0.00"}
                 </span>
-                <span className={`adm-stock-badge ${quantity ? (inStock ? "in" : "out") : "out"}`}>
-                  {quantity
-                    ? inStock ? `${quantity} In Stock` : "Out of Stock"
+                <span className={`adm-stock-badge ${stock ? (inStock ? "in" : "out") : "out"}`}>
+                  {stock
+                    ? inStock ? `${stock} In Stock` : "Out of Stock"
                     : "Out of Stock"}
                 </span>
               </div>

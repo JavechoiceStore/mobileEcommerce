@@ -370,7 +370,6 @@ const styles = `
 `;
 
 const FILTERS    = ["All", "In Stock", "Out of Stock"];
-const CATEGORIES = ["All", "iOS", "Android"];
 const SORTS = [
   { label: "Default",     value: "default"    },
   { label: "Price: Low",  value: "price_asc"  },
@@ -401,21 +400,23 @@ function Products() {
   const [category, setCategory] = useState("All");
   const [sort,     setSort]     = useState("default");
 
+  const categoryOptions = [
+    "All",
+    ...Array.from(new Set(phones.map((phone) => (phone.category || "android").toLowerCase())))
+      .map((cat) => cat === "ios" ? "iOS" : cat.charAt(0).toUpperCase() + cat.slice(1)),
+  ];
+
   useEffect(() => {
     const fetchPhones = async () => {
       try {
         const snapshot = await getDocs(collection(db, "products"));
-        const getCategory = (brand) => {
-          if (!brand) return "android";
-          return brand.toLowerCase() === "apple" ? "ios" : "android";
-        };
         setPhones(
           snapshot.docs.map((doc) => {
             const data = doc.data();
             return {
               id: doc.id,
               ...data,
-              category: data.category || getCategory(data.brand),
+              category: data.category || "android", // fallback in case old data
               quantity: data.quantity ?? (data.inStock ? 1 : 0),
             };
           })
@@ -437,10 +438,10 @@ function Products() {
         filter === "All"          ? true :
         filter === "In Stock"     ? (p.quantity ?? 0) > 0 :
         filter === "Out of Stock" ? (p.quantity ?? 0) === 0 : true;
+      const normalizedCategory = category.toLowerCase();
       const matchCategory =
-        category === "All"     ? true :
-        category === "iOS"     ? p.category === "ios" :
-        category === "Android" ? p.category === "android" : true;
+        category === "All" ? true :
+        (p.category || "android").toLowerCase() === normalizedCategory;
       return matchSearch && matchFilter && matchCategory;
     })
     .sort((a, b) => {
@@ -490,7 +491,7 @@ function Products() {
           <div className="pp-divider-v" />
 
           {/* Category */}
-          {CATEGORIES.map((c) => (
+          {categoryOptions.map((c) => (
             <button
               key={c}
               className={`pp-chip ${category === c ? "active" : ""}`}

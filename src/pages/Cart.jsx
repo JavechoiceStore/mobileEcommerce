@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useCart } from "../contexts/CartContext";
 import { collection, addDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
@@ -420,16 +420,14 @@ function Cart() {
   const { currentUser } = useAuth();
 
   const [loading, setLoading] = useState(false);
-  const [discount, setDiscount] = useState(0);
+  const [selectedDiscount, setSelectedDiscount] = useState(0);
+  const [discountWarning, setDiscountWarning] = useState("");
   const [toast, setToast] = useState({ show: false, message: "", type: "" });
 
   const showToast = (message, type) => {
     setToast({ show: true, message, type: type || "success" });
     setTimeout(() => setToast({ show: false, message: "", type: "" }), 3000);
   };
-
-  const discountAmount = totalPrice * (discount / 100);
-  const finalTotal = totalPrice - discountAmount;
 
   const handleOrder = async () => {
     if (!currentUser) {
@@ -453,14 +451,15 @@ function Cart() {
         items: cartItems,
         total: finalTotal,
         originalTotal: totalPrice,
-        discount: discount,
+        discount: selectedDiscount,
         discountAmount: discountAmount,
         status: "pending",
         createdAt: serverTimestamp(),
       });
       showToast("Order placed successfully!", "success");
       clearCart();
-      setDiscount(0);
+      setSelectedDiscount(0);
+      setDiscountWarning("");
     } catch (err) {
       console.error(err);
       showToast("Failed to place order. Try again.", "error");
@@ -470,6 +469,26 @@ function Cart() {
   };
 
   const totalItems = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+
+  const discountOptions = useMemo(() => [
+    { value: 0, label: "No discount", available: true, condition: "No discount" },
+    { value: 10, label: "10% off - 2+ items", available: totalItems >= 2, condition: "Buy 2 or more items" },
+    { value: 15, label: "15% off - subtotal ≥ $500", available: totalPrice >= 500, condition: "Spend $500 or more" },
+    { value: 20, label: "20% off - 2+ items + subtotal ≥ $500", available: totalItems >= 2 && totalPrice >= 500, condition: "Buy 2+ items and spend $500+" },
+  ], [totalItems, totalPrice]);
+
+  useEffect(() => {
+    const currentOption = discountOptions.find((option) => option.value === selectedDiscount);
+    if (currentOption && !currentOption.available) {
+      setSelectedDiscount(0);
+      setDiscountWarning("Selected discount no longer applies to your cart.");
+    } else {
+      setDiscountWarning("");
+    }
+  }, [selectedDiscount, discountOptions]);
+
+  const discountAmount = totalPrice * (selectedDiscount / 100);
+  const finalTotal = totalPrice - discountAmount;
 
   return (
     <div>
@@ -556,17 +575,38 @@ function Cart() {
               </div>
 
               <div className="ct-discount">
-                <label htmlFor="discount-select">Apply Discount</label>
+                <label htmlFor="discount-select">Choose Discount</label>
                 <select
                   id="discount-select"
-                  value={discount}
-                  onChange={(e) => setDiscount(Number(e.target.value))}
+                  value={selectedDiscount}
+                  onChange={(e) => {
+                    const value = Number(e.target.value);
+                    const option = discountOptions.find((item) => item.value === value);
+                    if (option?.available) {
+                      setSelectedDiscount(value);
+                      setDiscountWarning("");
+                    } else {
+                      setSelectedDiscount(0);
+                      setDiscountWarning("You must meet the discount conditions before applying this option.");
+                    }
+                  }}
                 >
-                  <option value={0}>No discount</option>
-                  <option value={10}>10% off</option>
-                  <option value={20}>20% off</option>
-                  <option value={30}>30% off</option>
+                  {discountOptions.map((option) => (
+                    <option key={option.value} value={option.value} disabled={!option.available}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
+                <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '8px' }}>
+                  {selectedDiscount > 0
+                    ? `${selectedDiscount}% off — ${discountOptions.find((opt) => opt.value === selectedDiscount)?.condition}`
+                    : 'Select a discount based on cart quantity or subtotal.'}
+                </div>
+                {discountWarning && (
+                  <div style={{ color: '#fca5a5', fontSize: '12px', marginTop: '6px' }}>
+                    {discountWarning}
+                  </div>
+                )}
               </div>
 
               <div className="ct-summary">
@@ -575,9 +615,9 @@ function Cart() {
                   <span>${totalPrice.toLocaleString()}</span>
                 </div>
 
-                {discount > 0 && (
+                {selectedDiscount > 0 && (
                   <div className="ct-row discount-row">
-                    <span>Discount ({discount}%)</span>
+                    <span>Discount ({selectedDiscount}%)</span>
                     <span>-${discountAmount.toLocaleString()}</span>
                   </div>
                 )}

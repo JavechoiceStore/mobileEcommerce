@@ -436,6 +436,16 @@ function Cart() {
       showToast("Please log in to place an order", "error");
       return;
     }
+
+    const invalidItem = cartItems.find((item) => item.quantity > (item.stock ?? item.quantity));
+    if (invalidItem) {
+      showToast(
+        `Cannot place order. Only ${invalidItem.stock ?? 0} of ${invalidItem.brand} ${invalidItem.model} are available.`,
+        "error"
+      );
+      return;
+    }
+
     setLoading(true);
     try {
       await addDoc(collection(db, "orders"), {
@@ -520,13 +530,25 @@ function Cart() {
                         <span className="ct-qty-val">{item.quantity}</span>
                         <button
                           className="ct-qty-btn"
-                          onClick={() => addToCart(item)}
+                          onClick={() => {
+                            const result = addToCart(item);
+                            if (!result.success) {
+                              showToast(result.message, "error");
+                            }
+                          }}
                           aria-label="Increase quantity"
+                          disabled={item.quantity >= (item.stock ?? item.quantity)}
+                          style={{ opacity: item.quantity >= (item.stock ?? item.quantity) ? 0.45 : 1 }}
                         >+</button>
                       </div>
 
-                      <div className="ct-item-total">
-                        ${(item.price * item.quantity).toLocaleString()}
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+                        <div className="ct-item-total">
+                          ${(item.price * item.quantity).toLocaleString()}
+                        </div>
+                        <div style={{ fontSize: '10px', color: '#a1a1aa', marginTop: '4px' }}>
+                          {item.stock != null ? `${item.stock - item.quantity} left in stock` : ""}
+                        </div>
                       </div>
                     </div>
                   );

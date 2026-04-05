@@ -2,20 +2,37 @@ import { useState } from "react";
 import { useCart } from "../contexts/CartContext";
 
 function ProductCard({ phone }) {
-  const { addToCart } = useCart();
+  const { cartItems, addToCart } = useCart();
   const [added, setAdded] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   // ✅ Use quantity from Firebase
   const quantity = phone.quantity ?? (phone.inStock ? 1 : 0);
   const isInStock = quantity > 0;
+  const existingCartItem = cartItems.find((item) => item.id === phone.id);
+  const currentCartQuantity = existingCartItem?.quantity ?? 0;
+  const canAddMore = currentCartQuantity < quantity;
 
   const handleAddToCart = () => {
     if (!isInStock) {
-      alert("⚠️ This product is out of stock!");
+      setErrorMessage("⚠️ This product is out of stock!");
+      setTimeout(() => setErrorMessage(""), 2500);
       return;
     }
 
-    addToCart(phone);
+    if (!canAddMore) {
+      setErrorMessage(`⚠️ Only ${quantity} item${quantity === 1 ? "" : "s"} available in stock.`);
+      setTimeout(() => setErrorMessage(""), 2500);
+      return;
+    }
+
+    const result = addToCart(phone);
+    if (!result.success) {
+      setErrorMessage(result.message);
+      setTimeout(() => setErrorMessage(""), 2500);
+      return;
+    }
+
     setAdded(true);
     setTimeout(() => setAdded(false), 1500);
   };
@@ -66,9 +83,9 @@ function ProductCard({ phone }) {
         {/* ✅ BUTTON WITH STOCK CONTROL */}
         <button
           onClick={handleAddToCart}
-          disabled={!isInStock}
+          disabled={!isInStock || !canAddMore}
           className={`relative w-full py-2.5 rounded-xl text-sm font-semibold tracking-wide transition-all duration-300 overflow-hidden
-            ${!isInStock
+            ${!isInStock || !canAddMore
               ? "bg-gray-300 text-gray-500 cursor-not-allowed"
               : added
               ? "bg-emerald-500 text-white scale-[1.02]"
@@ -98,6 +115,12 @@ function ProductCard({ phone }) {
         {added && (
           <p className="text-center text-emerald-600 text-xs font-medium tracking-wide animate-pulse">
             ✔ Successfully added to your cart
+          </p>
+        )}
+
+        {errorMessage && (
+          <p className="text-center text-red-600 text-xs font-medium tracking-wide mt-1">
+            {errorMessage}
           </p>
         )}
       </div>
